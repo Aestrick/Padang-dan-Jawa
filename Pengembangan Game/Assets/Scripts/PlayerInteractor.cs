@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// Mendeteksi objek IInteractable menggunakan Physics.Raycast dari Main Camera
-/// serta memperbarui teks prompt, nama teknisi, dan penghitung sekring di HUD Canvas.
+/// serta memperbarui teks prompt, nama teknisi, penghitung sekring, dan timer di HUD Canvas.
 /// </summary>
 public class PlayerInteractor : MonoBehaviour
 {
@@ -17,11 +17,17 @@ public class PlayerInteractor : MonoBehaviour
     [SerializeField] private TMP_Text playerNameText;
     [SerializeField] private TMP_Text fuseCounterText;
     [SerializeField] private TMP_Text statusText;
+    [SerializeField] private TMP_Text timerText;
 
     private IInteractable _currentTarget;
 
     private void Start()
     {
+        if (GameDataManager.Instance != null)
+        {
+            GameDataManager.Instance.StartRunTimer();
+        }
+
         if (promptText != null) promptText.text = string.Empty;
         if (statusText != null) statusText.text = "Cari 3 Sekring dan pasang di FuseBox dekat pintu keluar.";
         RefreshHUD();
@@ -63,12 +69,13 @@ public class PlayerInteractor : MonoBehaviour
     }
 
     /// <summary>
-    /// Memperbarui tampilan nama teknisi dan jumlah sekring pada HUD.
+    /// Memperbarui tampilan nama teknisi, jumlah sekring, dan timer berjalan pada HUD.
     /// </summary>
     public void RefreshHUD()
     {
         string techName = GameDataManager.Instance != null ? GameDataManager.Instance.playerName : "Teknisi 09";
         int fuses = GameDataManager.Instance != null ? GameDataManager.Instance.fuseCount : 0;
+        float elapsed = GameDataManager.Instance != null ? GameDataManager.Instance.currentEscapeTime : Time.timeSinceLevelLoad;
 
         if (playerNameText != null)
         {
@@ -78,6 +85,11 @@ public class PlayerInteractor : MonoBehaviour
         if (fuseCounterText != null)
         {
             fuseCounterText.text = $"Sekring: {fuses} / 3";
+        }
+
+        if (timerText != null)
+        {
+            timerText.text = $"Waktu: {GameDataManager.FormatTime(elapsed)}";
         }
     }
 }

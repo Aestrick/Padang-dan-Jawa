@@ -55,12 +55,22 @@ public class FuseBox : MonoBehaviour, IInteractable
         SpawnGreenIndicator(_installedFuses);
         _installedFuses++;
 
+        if (HorrorAudioManager.Instance != null)
+        {
+            HorrorAudioManager.Instance.PlayPickupFuse();
+        }
+
         if (_installedFuses >= requiredFuses)
         {
             _isPowerActive = true;
             if (statusText != null)
             {
                 statusText.text = "LISTRIK AKTIF! PINTU KELUAR TERBUKA";
+            }
+
+            if (HorrorAudioManager.Instance != null)
+            {
+                HorrorAudioManager.Instance.PlayDoorOpen();
             }
 
             if (exitDoor != null)

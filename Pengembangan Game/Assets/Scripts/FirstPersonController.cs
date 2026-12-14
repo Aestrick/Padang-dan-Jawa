@@ -25,6 +25,11 @@ public class FirstPersonController : MonoBehaviour
     private CharacterController _controller;
     private float _pitch;
     private float _verticalVelocity;
+    private bool _isLockedForJumpscare;
+    private Transform _jumpscareTarget;
+
+    public bool IsFlashlightOn => flashlight != null && flashlight.enabled;
+    public Camera PlayerCamera => cameraTransform != null ? cameraTransform.GetComponent<Camera>() : null;
 
     private void Awake()
     {
@@ -40,6 +45,12 @@ public class FirstPersonController : MonoBehaviour
 
     private void Update()
     {
+        if (_isLockedForJumpscare)
+        {
+            UpdateJumpscareLook();
+            return;
+        }
+
         HandleMouseLook();
         HandleMovement();
         HandleFlashlightToggle();
@@ -90,10 +101,32 @@ public class FirstPersonController : MonoBehaviour
     {
         if (Keyboard.current == null || flashlight == null) return;
 
-        // Tekan tombol F untuk menyalakan / mematikan Spotlight senter
+        // Tekan tombol F untuk menyalakan / mematikan Spotlight senter + bunyi klik
         if (Keyboard.current.fKey.wasPressedThisFrame)
         {
             flashlight.enabled = !flashlight.enabled;
+            if (HorrorAudioManager.Instance != null)
+            {
+                HorrorAudioManager.Instance.PlayFlashlightClick();
+            }
         }
+    }
+
+    /// <summary>
+    /// Mengunci kontrol pemain dan memaksa kamera menoleh ke wajah The Observer saat Jumpscare.
+    /// </summary>
+    public void LockForJumpscare(Transform target)
+    {
+        _isLockedForJumpscare = true;
+        _jumpscareTarget = target;
+    }
+
+    private void UpdateJumpscareLook()
+    {
+        if (cameraTransform == null || _jumpscareTarget == null) return;
+
+        Vector3 dir = (_jumpscareTarget.position - cameraTransform.position).normalized;
+        Quaternion targetRot = Quaternion.LookRotation(dir, Vector3.up);
+        cameraTransform.rotation = Quaternion.Slerp(cameraTransform.rotation, targetRot, Time.deltaTime * 22f);
     }
 }
