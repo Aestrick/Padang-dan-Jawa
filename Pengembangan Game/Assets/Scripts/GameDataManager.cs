@@ -1,28 +1,40 @@
 using System.IO;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Struktur data yang disimpan ke file JSON.
+/// Struktur data yang disimpan ke file JSON (termasuk rekor waktu kabur terbaik).
 /// </summary>
 [System.Serializable]
 public class GameSaveData
 {
     public string playerName = "Teknisi 09";
     public int fuseCount = 0;
+    public float bestEscapeTime = 0f;
+    public string bestPlayerName = "-";
 }
 
 /// <summary>
-/// Singleton pengelola data lintas scene (nama pemain, jumlah sekring, dan penyimpanan JSON).
+/// Singleton pengelola data lintas scene: nama pemain, jumlah sekring, timer kabur,
+/// rekor terbaik, transisi Escape/GameOver, dan penyimpanan JSON permanen.
 /// </summary>
 public class GameDataManager : MonoBehaviour
 {
     public static GameDataManager Instance { get; private set; }
 
-    [Header("Data Pemain")]
+    [Header("Data Sesi Pemain")]
     public string playerName = "Teknisi 09";
     public int fuseCount = 0;
+    public float currentEscapeTime = 0f;
 
+    [Header("Rekor Terbaik")]
+    public float bestEscapeTime = 0f;
+    public string bestPlayerName = "-";
+
+    private bool _isTimerRunning = false;
     private string SaveFilePath => Path.Combine(Application.persistentDataPath, "blindspot_save.json");
+
+    public bool IsTimerRunning => _isTimerRunning;
 
     private void Awake()
     {
@@ -38,6 +50,14 @@ public class GameDataManager : MonoBehaviour
         LoadGame();
     }
 
+    private void Update()
+    {
+        if (_isTimerRunning)
+        {
+            currentEscapeTime += Time.deltaTime;
+        }
+    }
+
     /// <summary>
     /// Menyimpan nama pemain dari Main Menu dan mereset progres sekring sesi baru.
     /// </summary>
@@ -45,7 +65,19 @@ public class GameDataManager : MonoBehaviour
     {
         playerName = string.IsNullOrWhiteSpace(newName) ? "Teknisi 09" : newName.Trim();
         fuseCount = 0;
+        currentEscapeTime = 0f;
+        _isTimerRunning = false;
         SaveGame();
+    }
+
+    /// <summary>
+    /// Memulai sesi baru di BunkerScene (reset sekring & mulai menghitung waktu kabur).
+    /// </summary>
+    public void StartRunTimer()
+    {
+        fuseCount = 0;
+        currentEscapeTime = 0f;
+        _isTimerRunning = true;
     }
 
     /// <summary>
@@ -69,14 +101,57 @@ public class GameDataManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Menyimpan data pemain ke file blindspot_save.json di persistentDataPath.
+    /// Dipanggil saat pemain berhasil masuk ke ElevatorBay: simpan rekor jika lebih cepat & buka EscapeScene.
+    /// </summary>
+    public void TriggerEscape()
+    {
+        _isTimerRunning = false;
+
+        if (bestEscapeTime <= 0f || currentEscapeTime < bestEscapeTime)
+        {
+            bestEscapeTime = currentEscapeTime;
+            bestPlayerName = string.IsNullOrWhiteSpace(playerName) ? "Teknisi 09" : playerName;
+        }
+
+        SaveGame();
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        SceneManager.LoadScene("EscapeScene");
+    }
+
+    /// <summary>
+    /// Dipanggil saat pemain tertangkap The Observer: buka GameOverScene.
+    /// </summary>
+    public void TriggerGameOver()
+    {
+        _isTimerRunning = false;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        SceneManager.LoadScene("GameOverScene");
+    }
+
+    /// <summary>
+    /// Memformat detik menjadi teks MM:SS.ff.
+    /// </summary>
+    public static string FormatTime(float seconds)
+    {
+        if (seconds < 0f) seconds = 0f;
+        int minutes = Mathf.FloorToInt(seconds / 60f);
+        float remSeconds = seconds % 60f;
+        return $"{minutes:00}:{remSeconds:00.00}";
+    }
+
+    /// <summary>
+    /// Menyimpan data pemain & rekor terbaik ke file blindspot_save.json di persistentDataPath.
     /// </summary>
     public void SaveGame()
     {
         GameSaveData data = new GameSaveData
         {
             playerName = playerName,
-            fuseCount = fuseCount
+            fuseCount = fuseCount,
+            bestEscapeTime = bestEscapeTime,
+            bestPlayerName = bestPlayerName
         };
 
         string json = JsonUtility.ToJson(data, true);
@@ -84,7 +159,7 @@ public class GameDataManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Memuat data pemain dari file blindspot_save.json jika tersedia.
+    /// Memuat data pemain & rekor terbaik dari file blindspot_save.json jika tersedia.
     /// </summary>
     public void LoadGame()
     {
@@ -98,6 +173,8 @@ public class GameDataManager : MonoBehaviour
         {
             playerName = string.IsNullOrWhiteSpace(data.playerName) ? "Teknisi 09" : data.playerName;
             fuseCount = Mathf.Max(0, data.fuseCount);
+            bestEscapeTime = Mathf.Max(0f, data.bestEscapeTime);
+            bestPlayerName = string.IsNullOrWhiteSpace(data.bestPlayerName) ? "-" : data.bestPlayerName;
         }
     }
 }

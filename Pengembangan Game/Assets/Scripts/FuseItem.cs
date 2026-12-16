@@ -19,6 +19,11 @@ public class FuseItem : MonoBehaviour, IInteractable
             GameDataManager.Instance.AddFuse(1);
         }
 
+        if (HorrorAudioManager.Instance != null)
+        {
+            HorrorAudioManager.Instance.PlayPickupFuse();
+        }
+
         // Hancurkan objek sekring setelah berhasil diambil
         Destroy(gameObject);
     }
