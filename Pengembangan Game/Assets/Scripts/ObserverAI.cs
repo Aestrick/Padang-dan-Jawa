@@ -2,15 +2,21 @@ using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// AI "The Observer" (Subjek 09) bergaya Weeping Angel tanpa package NavMesh eksternal.
-/// Menggunakan CharacterController + GeometryUtility.CalculateFrustumPlanes + Physics.Raycast.
-/// - Jika terlihat kamera + tidak terhalang tembok + senter Player menyala -> membeku total.
-/// - Jika Player membelakangi atau mematikan senter -> bergerak cepat mengejar Player.
-/// - Jika jarak < 1.3m atau menyentuh trigger -> jalankan Coroutine Jumpscare lalu GameOverScene.
+/// AI "The Observer" (Subjek 09) yang direfactor menjadi Finite State Machine (FSM).
+/// Alasan memakai FSM (enum ObserverState): Memisahkan logika Frozen, Chasing, dan Jumpscare
+/// secara eksplisit agar transisi state mudah dibaca, di-debug, dan tidak tumpang tindih.
+/// Tidak memakai package NavMesh eksternal untuk menjaga kompilasi bebas dependensi tambahan.
 /// </summary>
 [RequireComponent(typeof(CharacterController))]
 public class ObserverAI : MonoBehaviour
 {
+    public enum ObserverState
+    {
+        Frozen,
+        Chasing,
+        Jumpscare
+    }
+
     [Header("Referensi Player & Visual")]
     [SerializeField] private FirstPersonController playerController;
     [SerializeField] private Camera playerCamera;
@@ -21,72 +27,113 @@ public class ObserverAI : MonoBehaviour
     [SerializeField] private float chaseSpeed = 5.4f;
     [SerializeField] private float gravity = -19.62f;
     [SerializeField] private float catchDistance = 1.3f;
-    [SerializeField] private float heartbeatRange = 14.0f;
+    [SerializeField] private float dangerMaxDistance = 12.0f;
+    [SerializeField] private float dangerMinDistance = 1.5f;
     [SerializeField] private float jumpscareDuration = 0.8f;
 
     private CharacterController _controller;
+    private ObserverState _currentState = ObserverState.Frozen;
     private float _verticalVelocity;
-    private bool _isJumpscareActive;
+
+    public ObserverState CurrentState => _currentState;
 
     private void Awake()
     {
         _controller = GetComponent<CharacterController>();
     }
 
+    private void OnEnable()
+    {
+        // Reset state & danger level saat objek aktif/scene di-reload agar tidak membawa state lama
+        _currentState = ObserverState.Frozen;
+        GameEvents.RaiseObserverProximityChanged(0f);
+    }
+
+    private void OnDisable()
+    {
+        // Pastikan efek bahaya (Vignette/Chromatic/Heartbeat) kembali ke 0 saat scene ditutup/reload
+        GameEvents.RaiseObserverProximityChanged(0f);
+        if (HorrorAudioManager.Instance != null)
+        {
+            HorrorAudioManager.Instance.SetHeartbeatIntensity(0f);
+        }
+    }
+
     private void Update()
     {
-        if (_isJumpscareActive || playerController == null || playerCamera == null) return;
+        if (_currentState == ObserverState.Jumpscare || playerController == null || playerCamera == null)
+        {
+            return;
+        }
 
         Vector3 playerPos = playerController.transform.position;
         Vector3 toPlayer = playerPos - transform.position;
         Vector3 flatToPlayer = new Vector3(toPlayer.x, 0f, toPlayer.z);
         float distance = flatToPlayer.magnitude;
 
-        // Perbarui detak jantung berdasarkan kedekatan The Observer
+        // Hitung dangerLevel (0..1) dari jarak 12m (aman) hingga 1.5m (sangat dekat)
+        // lalu pancarkan ke Event Bus agar Post-Processing dan Heartbeat merespons secara terpisah.
+        float dangerLevel = 1f - Mathf.Clamp01((distance - dangerMinDistance) / Mathf.Max(0.1f, dangerMaxDistance - dangerMinDistance));
+        GameEvents.RaiseObserverProximityChanged(dangerLevel);
+
         if (HorrorAudioManager.Instance != null)
         {
-            float threat = 1f - Mathf.Clamp01((distance - catchDistance) / Mathf.Max(0.1f, heartbeatRange - catchDistance));
-            HorrorAudioManager.Instance.SetHeartbeatIntensity(threat);
+            HorrorAudioManager.Instance.SetHeartbeatIntensity(dangerLevel);
         }
 
-        // Cek jarak tangkap
+        // Cek kondisi tangkap (transisi ke state Jumpscare)
         if (distance < catchDistance)
         {
-            StartCoroutine(JumpscareRoutine());
+            EnterJumpscareState();
             return;
         }
 
-        // Cek apakah The Observer sedang dilihat + tidak terhalang tembok + senter Player menyala
+        // Evaluasi transisi FSM antara Frozen dan Chasing berdasarkan Sight Check
         bool isObserved = IsObservedByPlayer();
+        _currentState = isObserved ? ObserverState.Frozen : ObserverState.Chasing;
 
-        if (isObserved)
+        switch (_currentState)
         {
-            // Membeku total di tempat!
-            ApplyGravityOnly();
-        }
-        else
-        {
-            // Bergerak cepat mengejar Player dan hadapkan ke Player
-            ChasePlayer(flatToPlayer);
+            case ObserverState.Frozen:
+                // Membeku total saat disorot senter Normal atau UV dan masuk pandangan kamera
+                ApplyGravityOnly();
+                break;
+
+            case ObserverState.Chasing:
+                // Mengejar cepat saat player membelakangi, terhalang tembok, atau senter mati
+                ChasePlayer(flatToPlayer);
+                break;
         }
     }
 
     private void OnTriggerEnter(Collider other)
     {
-        if (_isJumpscareActive) return;
+        if (_currentState == ObserverState.Jumpscare) return;
 
         if (other.CompareTag("Player") || other.GetComponentInParent<FirstPersonController>() != null)
         {
-            StartCoroutine(JumpscareRoutine());
+            EnterJumpscareState();
         }
     }
 
+    private void EnterJumpscareState()
+    {
+        if (_currentState == ObserverState.Jumpscare) return;
+        _currentState = ObserverState.Jumpscare;
+        GameEvents.RaiseObserverProximityChanged(1f);
+        StartCoroutine(JumpscareRoutine());
+    }
+
+    /// <summary>
+    /// Mengecek 3 syarat Weeping Angel:
+    /// 1) Senter player (Normal maupun UV) sedang menyala.
+    /// 2) Tubuh TheObserver masuk bidang pandang kamera (Frustum AABB).
+    /// 3) Garis pandang (Physics.Raycast) tidak terhalang tembok.
+    /// </summary>
     private bool IsObservedByPlayer()
     {
-        // 1. Senter Player harus menyala
-        if (!playerController.IsFlashlightOn) return false;
+        if (!playerController.IsAnyFlashlightOn) return false;
 
-        // 2. Cek bidang pandang kamera (Frustum AABB)
         Bounds bounds = bodyRenderer != null
             ? bodyRenderer.bounds
             : new Bounds(transform.position + Vector3.up * 1.0f, new Vector3(0.8f, 2.2f, 0.8f));
@@ -97,7 +144,6 @@ public class ObserverAI : MonoBehaviour
             return false;
         }
 
-        // 3. Cek Line of Sight via Physics.Raycast (tidak terhalang tembok)
         Vector3 camPos = playerCamera.transform.position;
         Vector3 targetPos = eyeTarget != null ? eyeTarget.position : transform.position + Vector3.up * 1.4f;
         Vector3 dir = targetPos - camPos;
@@ -109,7 +155,7 @@ public class ObserverAI : MonoBehaviour
         {
             if (hit.transform == transform || hit.transform.IsChildOf(transform)) return true;
             if (hit.transform == playerController.transform || hit.transform.IsChildOf(playerController.transform)) return true;
-            return false; // Terhalang tembok atau sekat
+            return false;
         }
 
         return true;
@@ -121,26 +167,17 @@ public class ObserverAI : MonoBehaviour
 
         Vector3 moveDir = flatToPlayer.normalized;
 
-        // Hindari mentok di sekat koridor dengan cek rintangan pendek di depan
+        // Hindari mentok di sekat koridor dengan proyeksi geser sejajar bidang dinding
         Vector3 chestOrigin = transform.position + Vector3.up * 0.9f;
         if (Physics.Raycast(chestOrigin, moveDir, out RaycastHit wallHit, 1.1f, ~0, QueryTriggerInteraction.Ignore))
         {
             if (wallHit.transform != playerController.transform && !wallHit.transform.IsChildOf(playerController.transform))
             {
-                // Geser sejajar permukaan tembok ke arah ujung sekat yang mengarah ke Player
                 Vector3 slide = Vector3.ProjectOnPlane(moveDir, wallHit.normal);
-                if (slide.sqrMagnitude > 0.01f)
-                {
-                    moveDir = slide.normalized;
-                }
-                else
-                {
-                    moveDir = Vector3.Cross(Vector3.up, wallHit.normal).normalized;
-                }
+                moveDir = slide.sqrMagnitude > 0.01f ? slide.normalized : Vector3.Cross(Vector3.up, wallHit.normal).normalized;
             }
         }
 
-        // Hadapkan The Observer ke arah gerak/Player
         Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
         transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 12f);
 
@@ -150,8 +187,7 @@ public class ObserverAI : MonoBehaviour
         }
         _verticalVelocity += gravity * Time.deltaTime;
 
-        Vector3 motion = moveDir * chaseSpeed + Vector3.up * _verticalVelocity;
-        _controller.Move(motion * Time.deltaTime);
+        _controller.Move((moveDir * chaseSpeed + Vector3.up * _verticalVelocity) * Time.deltaTime);
     }
 
     private void ApplyGravityOnly()
@@ -166,13 +202,9 @@ public class ObserverAI : MonoBehaviour
 
     private IEnumerator JumpscareRoutine()
     {
-        _isJumpscareActive = true;
-
-        // Kunci kontrol player & paksa kamera menoleh ke wajah musuh
         Transform lookPoint = eyeTarget != null ? eyeTarget : transform;
         playerController.LockForJumpscare(lookPoint);
 
-        // Posisikan The Observer tepat di depan kamera Player agar wajah & matanya terlihat jelas
         Vector3 flatForward = playerController.transform.forward;
         flatForward.y = 0f;
         if (flatForward.sqrMagnitude < 0.01f) flatForward = Vector3.forward;
@@ -187,7 +219,6 @@ public class ObserverAI : MonoBehaviour
             transform.rotation = Quaternion.LookRotation(lookBack.normalized, Vector3.up);
         }
 
-        // Putar suara JumpscareScreech selama 0.8 detik
         if (HorrorAudioManager.Instance != null)
         {
             HorrorAudioManager.Instance.PlayJumpscareScreech();
@@ -195,7 +226,6 @@ public class ObserverAI : MonoBehaviour
 
         yield return new WaitForSeconds(jumpscareDuration);
 
-        // Pindah ke GameOverScene
         if (GameDataManager.Instance != null)
         {
             GameDataManager.Instance.TriggerGameOver();

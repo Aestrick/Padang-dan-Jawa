@@ -1,10 +1,10 @@
-using System.Collections;
 using TMPro;
 using UnityEngine;
 
 /// <summary>
 /// Panel FuseBox yang membutuhkan 3 sekring. Setiap sekring yang dipasang memunculkan
-/// indikator kubus hijau, dan saat mencapai 3 sekring akan membuka ExitDoor secara halus.
+/// indikator kubus hijau. Saat 3 sekring terpasang, FuseBox TIDAK langsung membuka ExitDoor,
+/// melainkan memicu GameEvents.OnPowerRestored agar KeypadDoor aktif (Event-Driven Architecture).
 /// </summary>
 public class FuseBox : MonoBehaviour, IInteractable
 {
@@ -13,10 +13,7 @@ public class FuseBox : MonoBehaviour, IInteractable
     [SerializeField] private GameObject greenIndicatorPrefab;
     [SerializeField] private Transform[] indicatorSlots;
 
-    [Header("Referensi Pintu Keluar & HUD")]
-    [SerializeField] private Transform exitDoor;
-    [SerializeField] private Vector3 doorOpenOffset = new Vector3(0f, 3.6f, 0f);
-    [SerializeField] private float doorOpenDuration = 1.8f;
+    [Header("Referensi HUD")]
     [SerializeField] private TMP_Text statusText;
 
     private int _installedFuses = 0;
@@ -26,7 +23,7 @@ public class FuseBox : MonoBehaviour, IInteractable
     {
         if (_isPowerActive)
         {
-            return "LISTRIK AKTIF";
+            return "LISTRIK AKTIF (Gunakan Keypad Pintu)";
         }
 
         int carried = GameDataManager.Instance != null ? GameDataManager.Instance.fuseCount : 0;
@@ -65,18 +62,11 @@ public class FuseBox : MonoBehaviour, IInteractable
             _isPowerActive = true;
             if (statusText != null)
             {
-                statusText.text = "LISTRIK AKTIF! PINTU KELUAR TERBUKA";
+                statusText.text = "LISTRIK AKTIF! CARI KODE UV & BUKA KEYPAD PINTU";
             }
 
-            if (HorrorAudioManager.Instance != null)
-            {
-                HorrorAudioManager.Instance.PlayDoorOpen();
-            }
-
-            if (exitDoor != null)
-            {
-                StartCoroutine(OpenExitDoorRoutine());
-            }
+            // Pancarkan event ke KeypadDoor & sistem lain tanpa referensi langsung
+            GameEvents.RaisePowerRestored();
         }
         else if (statusText != null)
         {
@@ -93,22 +83,5 @@ public class FuseBox : MonoBehaviour, IInteractable
             : transform;
 
         Instantiate(greenIndicatorPrefab, slot.position, slot.rotation, slot);
-    }
-
-    private IEnumerator OpenExitDoorRoutine()
-    {
-        Vector3 startPos = exitDoor.position;
-        Vector3 targetPos = startPos + doorOpenOffset;
-        float elapsed = 0f;
-
-        while (elapsed < doorOpenDuration)
-        {
-            elapsed += Time.deltaTime;
-            float t = Mathf.Clamp01(elapsed / doorOpenDuration);
-            exitDoor.position = Vector3.Lerp(startPos, targetPos, t);
-            yield return null;
-        }
-
-        exitDoor.position = targetPos;
     }
 }
