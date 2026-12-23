@@ -12,11 +12,14 @@ public class GameSaveData
     public int fuseCount = 0;
     public float bestEscapeTime = 0f;
     public string bestPlayerName = "-";
+    public float mouseSensitivity = 0.15f;
+    public float masterVolume = 0.85f;
 }
 
 /// <summary>
-/// Singleton pengelola data lintas scene: nama pemain, jumlah sekring, timer kabur,
-/// rekor terbaik, transisi Escape/GameOver, dan penyimpanan JSON permanen.
+/// Singleton pengelola data lintas scene: nama pemain, jumlah sekring, progres puzzle,
+/// pengaturan sensitivitas/volume, timer kabur, rekor terbaik, transisi Escape/GameOver,
+/// dan penyimpanan JSON permanen.
 /// </summary>
 public class GameDataManager : MonoBehaviour
 {
@@ -25,7 +28,21 @@ public class GameDataManager : MonoBehaviour
     [Header("Data Sesi Pemain")]
     public string playerName = "Teknisi 09";
     public int fuseCount = 0;
+    public int totalFusesCollected = 0;
+    public int installedFuses = 0;
     public float currentEscapeTime = 0f;
+
+    [Header("Progres Eksplorasi & Puzzle")]
+    public bool hasKeycard = false;
+    public bool isObserverAwakened = false;
+    public bool isPowerRestored = false;
+    public bool isExitDoorUnlocked = false;
+    public bool uvPart1Scanned = false;
+    public bool uvPart2Scanned = false;
+
+    [Header("Pengaturan Pemain (Disimpan ke JSON)")]
+    public float mouseSensitivity = 0.15f;
+    public float masterVolume = 0.85f;
 
     [Header("Rekor Terbaik")]
     public float bestEscapeTime = 0f;
@@ -35,6 +52,26 @@ public class GameDataManager : MonoBehaviour
     private string SaveFilePath => Path.Combine(Application.persistentDataPath, "blindspot_save.json");
 
     public bool IsTimerRunning => _isTimerRunning;
+    public int ScannedUVCount => (uvPart1Scanned ? 1 : 0) + (uvPart2Scanned ? 1 : 0);
+
+    /// <summary>
+    /// Memastikan instance GameDataManager selalu tersedia meskipun BunkerScene dijalankan langsung di Editor.
+    /// </summary>
+    public static GameDataManager EnsureInstance()
+    {
+        if (Instance != null) return Instance;
+
+        GameDataManager existing = FindFirstObjectByType<GameDataManager>();
+        if (existing != null)
+        {
+            Instance = existing;
+            return Instance;
+        }
+
+        GameObject go = new GameObject("GameDataManager");
+        Instance = go.AddComponent<GameDataManager>();
+        return Instance;
+    }
 
     private void Awake()
     {
@@ -48,6 +85,7 @@ public class GameDataManager : MonoBehaviour
         Instance = this;
         DontDestroyOnLoad(gameObject);
         LoadGame();
+        AudioListener.volume = masterVolume;
     }
 
     private void Update()
@@ -64,20 +102,32 @@ public class GameDataManager : MonoBehaviour
     public void SetPlayerName(string newName)
     {
         playerName = string.IsNullOrWhiteSpace(newName) ? "Teknisi 09" : newName.Trim();
-        fuseCount = 0;
-        currentEscapeTime = 0f;
+        ResetSessionProgress();
         _isTimerRunning = false;
         SaveGame();
     }
 
     /// <summary>
-    /// Memulai sesi baru di BunkerScene (reset sekring & mulai menghitung waktu kabur).
+    /// Memulai sesi baru di BunkerScene (reset progres sesi & mulai menghitung waktu kabur).
     /// </summary>
     public void StartRunTimer()
     {
-        fuseCount = 0;
-        currentEscapeTime = 0f;
+        ResetSessionProgress();
         _isTimerRunning = true;
+    }
+
+    private void ResetSessionProgress()
+    {
+        fuseCount = 0;
+        totalFusesCollected = 0;
+        installedFuses = 0;
+        currentEscapeTime = 0f;
+        hasKeycard = false;
+        isObserverAwakened = false;
+        isPowerRestored = false;
+        isExitDoorUnlocked = false;
+        uvPart1Scanned = false;
+        uvPart2Scanned = false;
     }
 
     /// <summary>
@@ -85,8 +135,18 @@ public class GameDataManager : MonoBehaviour
     /// </summary>
     public void AddFuse(int amount = 1)
     {
+        if (amount <= 0) return;
         fuseCount += amount;
+        totalFusesCollected += amount;
         SaveGame();
+        GameEvents.RaiseFuseCollected(totalFusesCollected);
+
+        // Bangunkan The Observer tepat saat sekring pertama diambil
+        if (!isObserverAwakened && totalFusesCollected >= 1)
+        {
+            isObserverAwakened = true;
+            GameEvents.RaiseObserverAwakened();
+        }
     }
 
     /// <summary>
@@ -96,8 +156,79 @@ public class GameDataManager : MonoBehaviour
     {
         if (fuseCount < amount) return false;
         fuseCount -= amount;
+        installedFuses += amount;
         SaveGame();
         return true;
+    }
+
+    public void SetHasKeycard(bool value)
+    {
+        if (hasKeycard == value) return;
+        hasKeycard = value;
+        if (hasKeycard)
+        {
+            GameEvents.RaiseKeycardCollected();
+        }
+    }
+
+    public void MarkUVPartScanned(int partIndex)
+    {
+        bool changed = false;
+        if (partIndex == 1 && !uvPart1Scanned)
+        {
+            uvPart1Scanned = true;
+            changed = true;
+        }
+        else if (partIndex == 2 && !uvPart2Scanned)
+        {
+            uvPart2Scanned = true;
+            changed = true;
+        }
+        else if (partIndex == 0 && (!uvPart1Scanned || !uvPart2Scanned))
+        {
+            uvPart1Scanned = true;
+            uvPart2Scanned = true;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            GameEvents.RaiseUVClueScanned(partIndex);
+        }
+    }
+
+    public void SetPowerRestored(bool value)
+    {
+        isPowerRestored = value;
+    }
+
+    public void SetExitDoorUnlocked(bool value)
+    {
+        if (isExitDoorUnlocked == value) return;
+        isExitDoorUnlocked = value;
+        if (isExitDoorUnlocked)
+        {
+            GameEvents.RaiseExitDoorUnlocked();
+        }
+    }
+
+    public void SetMouseSensitivity(float value, bool saveImmediately = true)
+    {
+        mouseSensitivity = Mathf.Clamp(value, 0.02f, 1.0f);
+        if (saveImmediately) SaveGame();
+        GameEvents.RaiseSettingsChanged(mouseSensitivity, masterVolume);
+    }
+
+    public void SetMasterVolume(float value, bool saveImmediately = true)
+    {
+        masterVolume = Mathf.Clamp01(value);
+        AudioListener.volume = masterVolume;
+        if (HorrorAudioManager.Instance != null)
+        {
+            HorrorAudioManager.Instance.SetMasterVolume(masterVolume);
+        }
+        if (saveImmediately) SaveGame();
+        GameEvents.RaiseSettingsChanged(mouseSensitivity, masterVolume);
     }
 
     /// <summary>
@@ -151,7 +282,9 @@ public class GameDataManager : MonoBehaviour
             playerName = playerName,
             fuseCount = fuseCount,
             bestEscapeTime = bestEscapeTime,
-            bestPlayerName = bestPlayerName
+            bestPlayerName = bestPlayerName,
+            mouseSensitivity = mouseSensitivity,
+            masterVolume = masterVolume
         };
 
         string json = JsonUtility.ToJson(data, true);
@@ -159,7 +292,7 @@ public class GameDataManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Memuat data pemain & rekor terbaik dari file blindspot_save.json jika tersedia.
+    /// Memuat data pemain, pengaturan, & rekor terbaik dari file blindspot_save.json jika tersedia.
     /// </summary>
     public void LoadGame()
     {
@@ -175,6 +308,15 @@ public class GameDataManager : MonoBehaviour
             fuseCount = Mathf.Max(0, data.fuseCount);
             bestEscapeTime = Mathf.Max(0f, data.bestEscapeTime);
             bestPlayerName = string.IsNullOrWhiteSpace(data.bestPlayerName) ? "-" : data.bestPlayerName;
+
+            if (json.Contains("\"mouseSensitivity\""))
+            {
+                mouseSensitivity = Mathf.Clamp(data.mouseSensitivity, 0.02f, 1.0f);
+            }
+            if (json.Contains("\"masterVolume\""))
+            {
+                masterVolume = Mathf.Clamp01(data.masterVolume);
+            }
         }
     }
 }

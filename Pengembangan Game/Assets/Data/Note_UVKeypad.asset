@@ -1,0 +1,16 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd28df22a8b066e468e94dc80d3ca246, type: 3}
+  m_Name: Note_UVKeypad
+  m_EditorClassIdentifier: Assembly-CSharp::NoteData
+  noteTitle: "Catatan #03 \u2014 Senter UV & Kode Terpecah"
+  noteContent: "Demi keamanan, kode 4 digit Keypad Lift kami pecah menjadi DUA bagian menggunakan tinta ultraviolet:\n\n\u2022 Bagian 1 (2 digit awal) tertulis di dinding koridor Sayap Timur.\n\u2022 Bagian 2 (2 digit akhir) tertulis di dinding utara Gudang Gelap (Sayap Utara).\n\nTekan [Q] untuk Senter UV (lebih boros baterai!). Ambil baterai cadangan (+45%) di meja jika daya menipis."

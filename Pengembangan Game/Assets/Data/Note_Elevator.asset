@@ -1,0 +1,16 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd28df22a8b066e468e94dc80d3ca246, type: 3}
+  m_Name: Note_Elevator
+  m_EditorClassIdentifier: Assembly-CSharp::NoteData
+  noteTitle: "Catatan #04 \u2014 Prosedur Evakuasi Lift"
+  noteContent: "Langkah evakuasi darurat Bunker Sektor-09:\n1. Ambil ID Card Teknisi di Sayap Barat untuk membuka Gudang Gelap.\n2. Kumpulkan 3 sekring kuning dan pasang semuanya di FuseBox dekat pintu keluar Central Hub.\n3. Setelah listrik menyala (3/3), gabungkan 2 bagian kode UV dan masukkan 4 digitnya di Keypad.\n4. Segera lari (Shift) masuk ke Elevator Bay \u2014 hati-hati stamina bisa habis!"

@@ -24,6 +24,7 @@ public class HorrorAudioManager : MonoBehaviour
     private AudioClip _doorOpenClip;
     private AudioClip _heartbeatClip;
     private AudioClip _jumpscareScreechClip;
+    private AudioClip _awakeningAlarmClip;
 
     private float _heartbeatIntensity;
     private float _heartbeatTimer;
@@ -53,13 +54,39 @@ public class HorrorAudioManager : MonoBehaviour
         GenerateAllProceduralClips();
     }
 
+    private void OnEnable()
+    {
+        GameEvents.OnObserverAwakened += PlayAwakeningAlarm;
+    }
+
+    private void OnDisable()
+    {
+        GameEvents.OnObserverAwakened -= PlayAwakeningAlarm;
+    }
+
     private void Start()
     {
+        if (GameDataManager.Instance != null)
+        {
+            masterVolume = Mathf.Clamp01(GameDataManager.Instance.masterVolume);
+        }
+        AudioListener.volume = masterVolume;
+
         if (_ambientSource != null && _ambientDroneClip != null)
         {
             _ambientSource.clip = _ambientDroneClip;
             _ambientSource.volume = ambientVolume * masterVolume;
             _ambientSource.Play();
+        }
+    }
+
+    public void SetMasterVolume(float volume)
+    {
+        masterVolume = Mathf.Clamp01(volume);
+        AudioListener.volume = masterVolume;
+        if (_ambientSource != null)
+        {
+            _ambientSource.volume = ambientVolume * masterVolume;
         }
     }
 
@@ -116,6 +143,13 @@ public class HorrorAudioManager : MonoBehaviour
         _sfxSource.PlayOneShot(_jumpscareScreechClip, 1.0f * masterVolume);
     }
 
+    public void PlayAwakeningAlarm()
+    {
+        if (_sfxSource == null || _awakeningAlarmClip == null) return;
+        _sfxSource.pitch = 1f;
+        _sfxSource.PlayOneShot(_awakeningAlarmClip, 0.9f * masterVolume);
+    }
+
     private void GenerateAllProceduralClips()
     {
         _ambientDroneClip = CreateAmbientDrone(5.0f);
@@ -124,6 +158,7 @@ public class HorrorAudioManager : MonoBehaviour
         _doorOpenClip = CreateDoorOpen(1.8f);
         _heartbeatClip = CreateHeartbeat();
         _jumpscareScreechClip = CreateJumpscareScreech(1.1f);
+        _awakeningAlarmClip = CreateAwakeningAlarm(1.5f);
     }
 
     private static AudioClip CreateAmbientDrone(float duration)
@@ -243,6 +278,28 @@ public class HorrorAudioManager : MonoBehaviour
         }
 
         return BuildClip("JumpscareScreech", data);
+    }
+
+    private static AudioClip CreateAwakeningAlarm(float duration)
+    {
+        int samples = Mathf.RoundToInt(duration * SampleRate);
+        float[] data = new float[samples];
+        System.Random rng = new System.Random(409);
+
+        for (int i = 0; i < samples; i++)
+        {
+            float t = (float)i / SampleRate;
+            float u = t / duration;
+            float env = Mathf.Clamp01(u * 12f) * Mathf.Clamp01((1f - u) * 3.5f);
+            float pulse = 0.55f + 0.45f * Mathf.Sin(2f * Mathf.PI * 5.5f * t);
+            float buzz = Mathf.Sin(2f * Mathf.PI * 110f * t) * 0.45f
+                       + Mathf.Sin(2f * Mathf.PI * 220f * t) * 0.25f
+                       + Mathf.Sin(2f * Mathf.PI * (440f - 90f * u) * t) * 0.30f * pulse;
+            float staticNoise = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.18f * pulse;
+            data[i] = Mathf.Clamp((buzz + staticNoise) * env * 0.85f, -0.95f, 0.95f);
+        }
+
+        return BuildClip("AwakeningAlarm", data);
     }
 
     private static AudioClip BuildClip(string clipName, float[] data)

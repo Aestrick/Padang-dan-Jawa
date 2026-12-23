@@ -14,10 +14,9 @@ public class FuseItem : MonoBehaviour, IInteractable
 
     public void Interact()
     {
-        if (GameDataManager.Instance != null)
-        {
-            GameDataManager.Instance.AddFuse(1);
-        }
+        GameDataManager data = GameDataManager.EnsureInstance();
+        data.AddFuse(1);
+        Debug.Log($"[FuseItem] Sekring diambil! Total dibawa: {data.fuseCount}");
 
         if (HorrorAudioManager.Instance != null)
         {
