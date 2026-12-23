@@ -12,6 +12,7 @@ public class ObserverAI : MonoBehaviour
 {
     public enum ObserverState
     {
+        Dormant,
         Frozen,
         Chasing,
         Jumpscare
@@ -23,8 +24,12 @@ public class ObserverAI : MonoBehaviour
     [SerializeField] private Transform eyeTarget;
     [SerializeField] private Renderer bodyRenderer;
 
-    [Header("Pengaturan Gerakan & Deteksi")]
-    [SerializeField] private float chaseSpeed = 5.4f;
+    [Header("Pengaturan Gerakan & Eskalasi Kecepatan")]
+    [SerializeField] private float chaseSpeed = 3.8f;
+    [SerializeField] private float speedAt0Fuses = 3.8f;
+    [SerializeField] private float speedAt1Fuse = 4.4f;
+    [SerializeField] private float speedAt2Fuses = 5.0f;
+    [SerializeField] private float speedAt3Fuses = 5.5f;
     [SerializeField] private float gravity = -19.62f;
     [SerializeField] private float catchDistance = 1.3f;
     [SerializeField] private float dangerMaxDistance = 12.0f;
@@ -32,10 +37,11 @@ public class ObserverAI : MonoBehaviour
     [SerializeField] private float jumpscareDuration = 0.8f;
 
     private CharacterController _controller;
-    private ObserverState _currentState = ObserverState.Frozen;
+    private ObserverState _currentState = ObserverState.Dormant;
     private float _verticalVelocity;
 
     public ObserverState CurrentState => _currentState;
+    public float CurrentChaseSpeed => chaseSpeed;
 
     private void Awake()
     {
@@ -44,13 +50,20 @@ public class ObserverAI : MonoBehaviour
 
     private void OnEnable()
     {
-        // Reset state & danger level saat objek aktif/scene di-reload agar tidak membawa state lama
-        _currentState = ObserverState.Frozen;
+        // Mulai dalam state Dormant agar player bisa eksplorasi awal dengan tenang sebelum sekring ke-1 diambil
+        _currentState = ObserverState.Dormant;
+        chaseSpeed = speedAt0Fuses;
         GameEvents.RaiseObserverProximityChanged(0f);
+
+        GameEvents.OnObserverAwakened += HandleObserverAwakened;
+        GameEvents.OnFuseInstalled += HandleFuseInstalled;
     }
 
     private void OnDisable()
     {
+        GameEvents.OnObserverAwakened -= HandleObserverAwakened;
+        GameEvents.OnFuseInstalled -= HandleFuseInstalled;
+
         // Pastikan efek bahaya (Vignette/Chromatic/Heartbeat) kembali ke 0 saat scene ditutup/reload
         GameEvents.RaiseObserverProximityChanged(0f);
         if (HorrorAudioManager.Instance != null)
@@ -59,10 +72,38 @@ public class ObserverAI : MonoBehaviour
         }
     }
 
+    private void HandleObserverAwakened()
+    {
+        if (_currentState == ObserverState.Dormant)
+        {
+            _currentState = ObserverState.Frozen;
+            Debug.Log($"[ObserverAI] The Observer TERBANGUN! Mulai memburu dengan chaseSpeed={chaseSpeed:F1}");
+        }
+    }
+
+    private void HandleFuseInstalled(int installedCount, int requiredCount)
+    {
+        chaseSpeed = installedCount switch
+        {
+            <= 0 => speedAt0Fuses,
+            1 => speedAt1Fuse,
+            2 => speedAt2Fuses,
+            _ => speedAt3Fuses
+        };
+        Debug.Log($"[ObserverAI] Eskalasi sekring ({installedCount}/{requiredCount}) -> chaseSpeed={chaseSpeed:F1}");
+    }
+
     private void Update()
     {
         if (_currentState == ObserverState.Jumpscare || playerController == null || playerCamera == null)
         {
+            return;
+        }
+
+        // Selama Dormant (sebelum sekring ke-1 diambil), The Observer diam total & tidak memancarkan danger
+        if (_currentState == ObserverState.Dormant)
+        {
+            ApplyGravityOnly();
             return;
         }
 
@@ -108,7 +149,7 @@ public class ObserverAI : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        if (_currentState == ObserverState.Jumpscare) return;
+        if (_currentState == ObserverState.Jumpscare || _currentState == ObserverState.Dormant) return;
 
         if (other.CompareTag("Player") || other.GetComponentInParent<FirstPersonController>() != null)
         {

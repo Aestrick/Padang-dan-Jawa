@@ -12,10 +12,17 @@ public class UVClueText : MonoBehaviour
     [SerializeField] private FirstPersonController playerController;
     [SerializeField] private TMP_Text clueText;
 
+    [Header("Bagian Kode Terpecah (1 = 2 digit awal, 2 = 2 digit akhir, 0 = penuh)")]
+    [SerializeField] private int partIndex = 1;
+
     [Header("Parameter Deteksi Sinar UV")]
     [SerializeField] private float maxRevealDistance = 8.0f;
-    [SerializeField] private float maxViewAngle = 28.0f;
-    [SerializeField] private Color uvRevealColor = new Color(0.72f, 0.52f, 1.0f, 1f);
+    [SerializeField] private float maxViewAngle = 35.0f;
+    [SerializeField] private Color uvRevealColor = new Color(0.62f, 0.78f, 1.0f, 1f);
+
+    private bool _hasBeenScanned = false;
+
+    public int PartIndex => partIndex;
 
     private void Awake()
     {
@@ -24,13 +31,25 @@ public class UVClueText : MonoBehaviour
     }
 
     /// <summary>
-    /// Menerima kode 4-digit acak yang dihasilkan oleh KeypadDoor saat Start().
+    /// Menerima kode 4-digit acak yang dihasilkan oleh KeypadDoor saat Start()
+    /// dan memformatnya sesuai bagian (2+2 digit terpecah).
     /// </summary>
     public void SetCode(string fourDigitCode)
     {
-        if (clueText != null)
+        if (clueText == null || string.IsNullOrEmpty(fourDigitCode)) return;
+
+        string padded = fourDigitCode.PadLeft(4, '0');
+        if (partIndex == 1)
         {
-            clueText.text = $"KODE PINTU:\n{fourDigitCode}";
+            clueText.text = $"KODE BAG. 1: {padded.Substring(0, 2)}--";
+        }
+        else if (partIndex == 2)
+        {
+            clueText.text = $"KODE BAG. 2: --{padded.Substring(2, 2)}";
+        }
+        else
+        {
+            clueText.text = $"KODE PINTU:\n{padded}";
         }
     }
 
@@ -38,6 +57,13 @@ public class UVClueText : MonoBehaviour
     {
         bool shouldReveal = CanBeRevealedByUV();
         SetAlpha(shouldReveal ? 1f : 0f);
+
+        if (shouldReveal && !_hasBeenScanned)
+        {
+            _hasBeenScanned = true;
+            GameDataManager.EnsureInstance().MarkUVPartScanned(partIndex);
+            Debug.Log($"[UVClueText] Kode UV Bagian {partIndex} berhasil di-scan!");
+        }
     }
 
     private bool CanBeRevealedByUV()

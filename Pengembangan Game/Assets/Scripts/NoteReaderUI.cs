@@ -16,6 +16,9 @@ public class NoteReaderUI : MonoBehaviour
 
     private int _openedFrame = -1;
 
+    public bool IsOpen => notePanel != null && notePanel.activeSelf;
+    public static int LastClosedWithEscFrame { get; private set; } = -1;
+
     private void Start()
     {
         if (notePanel != null) notePanel.SetActive(false);
@@ -31,6 +34,10 @@ public class NoteReaderUI : MonoBehaviour
         if (Keyboard.current != null &&
             (Keyboard.current.escapeKey.wasPressedThisFrame || Keyboard.current.eKey.wasPressedThisFrame))
         {
+            if (Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                LastClosedWithEscFrame = Time.frameCount;
+            }
             CloseNote();
         }
     }

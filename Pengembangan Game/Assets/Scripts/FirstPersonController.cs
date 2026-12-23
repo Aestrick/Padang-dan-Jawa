@@ -20,10 +20,14 @@ public class FirstPersonController : MonoBehaviour
     [SerializeField] private Transform cameraTransform;
     [SerializeField] private Light flashlight;
 
-    [Header("Pengaturan Gerakan")]
+    [Header("Pengaturan Gerakan & Stamina")]
     [SerializeField] private float walkSpeed = 4.5f;
     [SerializeField] private float sprintSpeed = 7.5f;
     [SerializeField] private float gravity = -19.62f;
+    [SerializeField] private float maxStamina = 100f;
+    [SerializeField] private float staminaDrainPerSecond = 26f;
+    [SerializeField] private float staminaRegenPerSecond = 18f;
+    [SerializeField] private float staminaRecoveryThreshold = 15f;
 
     [Header("Pengaturan Kamera")]
     [SerializeField] private float mouseSensitivity = 0.15f;
@@ -32,11 +36,13 @@ public class FirstPersonController : MonoBehaviour
 
     [Header("Senter Dual-Mode & Baterai")]
     [SerializeField] private Color normalLightColor = new Color(1f, 0.95f, 0.85f);
-    [SerializeField] private float normalRange = 25f;
-    [SerializeField] private float normalIntensity = 240f;
+    [SerializeField] private float normalRange = 20f;
+    [SerializeField] private float normalIntensity = 8f;
+    [SerializeField] private float normalSpotAngle = 55f;
     [SerializeField] private Color uvLightColor = new Color(0.58f, 0.16f, 1.0f);
     [SerializeField] private float uvRange = 18f;
-    [SerializeField] private float uvIntensity = 180f;
+    [SerializeField] private float uvIntensity = 10f;
+    [SerializeField] private float uvSpotAngle = 55f;
     [SerializeField] private float maxBattery = 100f;
     [SerializeField] private float normalDrainPerSecond = 4.5f;
     [SerializeField] private float uvDrainMultiplier = 2.5f;
@@ -46,25 +52,43 @@ public class FirstPersonController : MonoBehaviour
     private float _pitch;
     private float _verticalVelocity;
     private float _battery;
+    private float _stamina;
+    private bool _isStaminaExhausted;
     private FlashlightMode _flashlightMode = FlashlightMode.Normal;
 
     private bool _isInputLocked;
     private bool _isLockedForJumpscare;
     private Transform _jumpscareTarget;
 
-    // Properti publik untuk dibaca oleh ObserverAI, UVClueText, dan UI
+    // Properti publik untuk dibaca oleh ObserverAI, UVClueText, PauseMenuUI, dan HUD
     public bool IsFlashlightOn => _flashlightMode == FlashlightMode.Normal && flashlight != null && flashlight.enabled;
     public bool IsUVMode => _flashlightMode == FlashlightMode.UV && flashlight != null && flashlight.enabled;
     public bool IsAnyFlashlightOn => _flashlightMode != FlashlightMode.Off && flashlight != null && flashlight.enabled;
     public bool IsInputLocked => _isInputLocked || _isLockedForJumpscare;
+    public bool IsLockedForJumpscare => _isLockedForJumpscare;
     public FlashlightMode CurrentFlashlightMode => _flashlightMode;
     public float BatteryNormalized => maxBattery > 0f ? _battery / maxBattery : 0f;
+    public float StaminaNormalized => maxStamina > 0f ? _stamina / maxStamina : 0f;
+    public bool IsStaminaExhausted => _isStaminaExhausted;
+    public float MouseSensitivity => mouseSensitivity;
     public Camera PlayerCamera => cameraTransform != null ? cameraTransform.GetComponent<Camera>() : null;
 
     private void Awake()
     {
         _controller = GetComponent<CharacterController>();
         _battery = maxBattery;
+        _stamina = maxStamina;
+        _isStaminaExhausted = false;
+    }
+
+    private void OnEnable()
+    {
+        GameEvents.OnSettingsChanged += HandleSettingsChanged;
+    }
+
+    private void OnDisable()
+    {
+        GameEvents.OnSettingsChanged -= HandleSettingsChanged;
     }
 
     private void Start()
@@ -73,7 +97,34 @@ public class FirstPersonController : MonoBehaviour
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
 
+        GameDataManager data = GameDataManager.EnsureInstance();
+        if (data != null)
+        {
+            mouseSensitivity = Mathf.Clamp(data.mouseSensitivity, 0.02f, 1.0f);
+        }
+
         ApplyFlashlightModeVisuals();
+        GameEvents.RaiseBatteryChanged(BatteryNormalized, IsUVMode);
+        GameEvents.RaiseStaminaChanged(StaminaNormalized, _isStaminaExhausted);
+    }
+
+    private void HandleSettingsChanged(float newSensitivity, float newVolume)
+    {
+        mouseSensitivity = Mathf.Clamp(newSensitivity, 0.02f, 1.0f);
+    }
+
+    public void SetMouseSensitivity(float value)
+    {
+        mouseSensitivity = Mathf.Clamp(value, 0.02f, 1.0f);
+    }
+
+    /// <summary>
+    /// Menambah daya baterai senter (misalnya dari BatteryPickup +45%).
+    /// </summary>
+    public void AddBattery(float amount)
+    {
+        if (amount <= 0f) return;
+        _battery = Mathf.Min(maxBattery, _battery + amount);
         GameEvents.RaiseBatteryChanged(BatteryNormalized, IsUVMode);
     }
 
@@ -134,8 +185,13 @@ public class FirstPersonController : MonoBehaviour
         if (Keyboard.current.wKey.isPressed) moveZ += 1f;
 
         Vector3 moveDir = (transform.right * moveX + transform.forward * moveZ).normalized;
-        bool isSprinting = Keyboard.current.leftShiftKey.isPressed;
-        float currentSpeed = isSprinting ? sprintSpeed : walkSpeed;
+        bool isMoving = moveDir.sqrMagnitude > 0.01f;
+        bool wantsSprint = Keyboard.current.leftShiftKey.isPressed && isMoving;
+        bool canSprint = wantsSprint && !_isStaminaExhausted && _stamina > 0.01f;
+
+        UpdateStamina(canSprint);
+
+        float currentSpeed = canSprint ? sprintSpeed : walkSpeed;
 
         if (_controller.isGrounded && _verticalVelocity < 0f)
         {
@@ -145,6 +201,35 @@ public class FirstPersonController : MonoBehaviour
 
         Vector3 velocity = moveDir * currentSpeed + Vector3.up * _verticalVelocity;
         _controller.Move(velocity * Time.deltaTime);
+    }
+
+    private void UpdateStamina(bool isSprinting)
+    {
+        float prevStamina = _stamina;
+        bool prevExhausted = _isStaminaExhausted;
+
+        if (isSprinting)
+        {
+            _stamina = Mathf.Max(0f, _stamina - staminaDrainPerSecond * Time.deltaTime);
+            if (_stamina <= 0.01f)
+            {
+                _stamina = 0f;
+                _isStaminaExhausted = true;
+            }
+        }
+        else if (_stamina < maxStamina)
+        {
+            _stamina = Mathf.Min(maxStamina, _stamina + staminaRegenPerSecond * Time.deltaTime);
+            if (_isStaminaExhausted && _stamina >= staminaRecoveryThreshold)
+            {
+                _isStaminaExhausted = false;
+            }
+        }
+
+        if (!Mathf.Approximately(prevStamina, _stamina) || prevExhausted != _isStaminaExhausted)
+        {
+            GameEvents.RaiseStaminaChanged(StaminaNormalized, _isStaminaExhausted);
+        }
     }
 
     private void ApplyGravityOnly()
@@ -243,6 +328,7 @@ public class FirstPersonController : MonoBehaviour
                 flashlight.color = normalLightColor;
                 flashlight.range = normalRange;
                 flashlight.intensity = normalIntensity;
+                flashlight.spotAngle = normalSpotAngle;
                 break;
 
             case FlashlightMode.UV:
@@ -250,6 +336,7 @@ public class FirstPersonController : MonoBehaviour
                 flashlight.color = uvLightColor;
                 flashlight.range = uvRange;
                 flashlight.intensity = uvIntensity;
+                flashlight.spotAngle = uvSpotAngle;
                 break;
         }
     }

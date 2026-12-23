@@ -18,6 +18,9 @@ public class KeypadUI : MonoBehaviour
     private KeypadDoor _activeDoor;
     private string _currentInput = "";
 
+    public bool IsOpen => keypadPanel != null && keypadPanel.activeSelf;
+    public static int LastClosedWithEscFrame { get; private set; } = -1;
+
     private void Start()
     {
         if (keypadPanel != null) keypadPanel.SetActive(false);
@@ -30,6 +33,7 @@ public class KeypadUI : MonoBehaviour
         // Tekan Esc untuk menutup panel keypad kapan saja
         if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
         {
+            LastClosedWithEscFrame = Time.frameCount;
             ClosePanel();
         }
     }
@@ -79,10 +83,17 @@ public class KeypadUI : MonoBehaviour
 
     public void PressEnter()
     {
-        if (_activeDoor == null) return;
+        if (_activeDoor == null)
+        {
+            _activeDoor = FindFirstObjectByType<KeypadDoor>();
+            if (_activeDoor == null) return;
+        }
 
+        // Validasi & buka pintu dijalankan langsung di KeypadDoor (bukan Coroutine di KeypadUI)
         if (_activeDoor.TrySubmitCode(_currentInput))
         {
+            _currentInput = "";
+            UpdateDisplay();
             ClosePanel();
         }
         else

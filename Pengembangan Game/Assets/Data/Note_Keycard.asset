@@ -1,0 +1,16 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd28df22a8b066e468e94dc80d3ca246, type: 3}
+  m_Name: Note_Keycard
+  m_EditorClassIdentifier: Assembly-CSharp::NoteData
+  noteTitle: "Catatan #02 \u2014 Akses ID Card Teknisi"
+  noteContent: "Pintu baja menuju Sayap Utara (Gudang Gelap) sudah kami kunci rapat untuk menahan Subjek 09.\n\nAku meninggalkan ID Card Teknisi di atas meja sisi selatan Ruang Generator (Sayap Barat ini). Ambil ID Card tersebut untuk membuka pintu Sayap Utara \u2014 sekring terakhir dan separuh kode lift tersimpan di dalam gudang."

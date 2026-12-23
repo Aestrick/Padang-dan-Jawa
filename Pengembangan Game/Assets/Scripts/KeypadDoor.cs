@@ -12,6 +12,7 @@ public class KeypadDoor : MonoBehaviour, IInteractable
 {
     [Header("Referensi Puzzle & Pintu")]
     [SerializeField] private UVClueText uvClueText;
+    [SerializeField] private UVClueText[] uvClueTexts;
     [SerializeField] private KeypadUI keypadUI;
     [SerializeField] private Transform exitDoor;
     [SerializeField] private Vector3 doorOpenOffset = new Vector3(0f, 3.6f, 0f);
@@ -40,9 +41,44 @@ public class KeypadDoor : MonoBehaviour, IInteractable
         // Generate kode acak 4-digit (1000..9999) setiap kali permainan dimulai agar tidak bisa dihafal
         _passcode = Random.Range(1000, 10000).ToString();
 
-        if (uvClueText != null)
+        // Distribusikan kode 4-digit ke seluruh UVClueText (2 digit awal + 2 digit akhir)
+        UVClueText[] targets = uvClueTexts;
+        if (targets == null || targets.Length == 0)
         {
-            uvClueText.SetCode(_passcode);
+            targets = FindObjectsByType<UVClueText>(FindObjectsSortMode.None);
+        }
+
+        bool assignedAny = false;
+        if (targets != null && targets.Length > 0)
+        {
+            foreach (UVClueText clue in targets)
+            {
+                if (clue != null)
+                {
+                    clue.SetCode(_passcode);
+                    assignedAny = true;
+                }
+            }
+        }
+
+        if (!assignedAny)
+        {
+            if (uvClueText == null) uvClueText = FindFirstObjectByType<UVClueText>();
+            if (uvClueText != null) uvClueText.SetCode(_passcode);
+        }
+
+        if (keypadUI == null)
+        {
+            keypadUI = FindFirstObjectByType<KeypadUI>(FindObjectsInactive.Include);
+        }
+
+        if (exitDoor == null)
+        {
+            GameObject foundDoor = GameObject.Find("ExitDoor");
+            if (foundDoor != null)
+            {
+                exitDoor = foundDoor.transform;
+            }
         }
     }
 
@@ -92,45 +128,78 @@ public class KeypadDoor : MonoBehaviour, IInteractable
     {
         if (!_isPowerRestored || _isDoorUnlocked) return false;
 
-        if (enteredCode == _passcode)
+        string sanitized = string.IsNullOrEmpty(enteredCode) ? string.Empty : enteredCode.Trim();
+        if (sanitized == _passcode)
         {
-            _isDoorUnlocked = true;
-
-            if (statusText != null)
-            {
-                statusText.text = "KODE BENAR! PINTU KELUAR TERBUKA — MASUK KE ELEVATOR BAY!";
-            }
-
-            if (HorrorAudioManager.Instance != null)
-            {
-                HorrorAudioManager.Instance.PlayDoorOpen();
-            }
-
-            if (exitDoor != null)
-            {
-                StartCoroutine(OpenExitDoorRoutine());
-            }
-
+            UnlockAndOpenDoor();
             return true;
         }
 
         return false;
     }
 
+    /// <summary>
+    /// Membuka ExitDoor dari KeypadDoor agar Coroutine berjalan di objek aktif (bukan di KeypadUI yang ditutup).
+    /// </summary>
+    public void UnlockAndOpenDoor()
+    {
+        if (_isDoorUnlocked) return;
+        _isDoorUnlocked = true;
+
+        GameDataManager.EnsureInstance().SetExitDoorUnlocked(true);
+        Debug.Log("[KeypadDoor] KODE BENAR! Membuka ExitDoor...");
+
+        if (statusText != null)
+        {
+            statusText.text = "KODE BENAR! PINTU KELUAR TERBUKA — MASUK KE ELEVATOR BAY!";
+        }
+
+        if (HorrorAudioManager.Instance != null)
+        {
+            HorrorAudioManager.Instance.PlayDoorOpen();
+        }
+
+        if (exitDoor == null)
+        {
+            GameObject foundDoor = GameObject.Find("ExitDoor");
+            if (foundDoor != null)
+            {
+                exitDoor = foundDoor.transform;
+            }
+        }
+
+        if (exitDoor != null)
+        {
+            exitDoor.gameObject.SetActive(true);
+            StartCoroutine(OpenExitDoorRoutine());
+        }
+        else
+        {
+            Debug.LogError("[KeypadDoor] Referensi exitDoor masih null! Pastikan objek ExitDoor ada dan terhubung di BunkerScene.");
+        }
+    }
+
     private IEnumerator OpenExitDoorRoutine()
     {
         Vector3 startPos = exitDoor.position;
         Vector3 targetPos = startPos + doorOpenOffset;
+        float duration = Mathf.Max(0.05f, doorOpenDuration);
         float elapsed = 0f;
 
-        while (elapsed < doorOpenDuration)
+        while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
-            float t = Mathf.Clamp01(elapsed / doorOpenDuration);
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / duration));
             exitDoor.position = Vector3.Lerp(startPos, targetPos, t);
             yield return null;
         }
 
         exitDoor.position = targetPos;
+
+        // Nonaktifkan semua Collider milik ExitDoor setelah terbuka agar tidak menghalangi jalan ke ElevatorBay
+        foreach (Collider col in exitDoor.GetComponentsInChildren<Collider>(true))
+        {
+            col.enabled = false;
+        }
     }
 }
