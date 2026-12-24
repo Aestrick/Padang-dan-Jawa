@@ -23,6 +23,7 @@ public class ObserverAI : MonoBehaviour
     [SerializeField] private Camera playerCamera;
     [SerializeField] private Transform eyeTarget;
     [SerializeField] private Renderer bodyRenderer;
+    [SerializeField] private Animator modelAnimator;
 
     [Header("Pengaturan Gerakan & Eskalasi Kecepatan")]
     [SerializeField] private float chaseSpeed = 3.8f;
@@ -34,7 +35,11 @@ public class ObserverAI : MonoBehaviour
     [SerializeField] private float catchDistance = 1.3f;
     [SerializeField] private float dangerMaxDistance = 12.0f;
     [SerializeField] private float dangerMinDistance = 1.5f;
-    [SerializeField] private float jumpscareDuration = 0.8f;
+    [SerializeField] private float jumpscareDuration = 2.5f;
+    [SerializeField] private float jumpscareDistance = 1.8f;
+    [SerializeField] private float jumpscareHeightOffset = 0f;
+
+    private static readonly int ScreamTriggerHash = Animator.StringToHash("Scream");
 
     private CharacterController _controller;
     private ObserverState _currentState = ObserverState.Dormant;
@@ -46,6 +51,7 @@ public class ObserverAI : MonoBehaviour
     private void Awake()
     {
         _controller = GetComponent<CharacterController>();
+        ResolveAnimator();
     }
 
     private void OnEnable()
@@ -53,6 +59,13 @@ public class ObserverAI : MonoBehaviour
         // Mulai dalam state Dormant agar player bisa eksplorasi awal dengan tenang sebelum sekring ke-1 diambil
         _currentState = ObserverState.Dormant;
         chaseSpeed = speedAt0Fuses;
+        ResolveAnimator();
+        SetAnimatorSpeed(0f);
+        if (modelAnimator != null)
+        {
+            modelAnimator.ResetTrigger(ScreamTriggerHash);
+        }
+
         GameEvents.RaiseObserverProximityChanged(0f);
 
         GameEvents.OnObserverAwakened += HandleObserverAwakened;
@@ -72,11 +85,29 @@ public class ObserverAI : MonoBehaviour
         }
     }
 
+    private void ResolveAnimator()
+    {
+        // Otomatis cari Animator aktif di child (mengabaikan WilliamAftonModel yang nonaktif)
+        if (modelAnimator == null)
+        {
+            modelAnimator = GetComponentInChildren<Animator>();
+        }
+    }
+
+    private void SetAnimatorSpeed(float speed)
+    {
+        if (modelAnimator != null && !Mathf.Approximately(modelAnimator.speed, speed))
+        {
+            modelAnimator.speed = speed;
+        }
+    }
+
     private void HandleObserverAwakened()
     {
         if (_currentState == ObserverState.Dormant)
         {
             _currentState = ObserverState.Frozen;
+            SetAnimatorSpeed(0f);
             Debug.Log($"[ObserverAI] The Observer TERBANGUN! Mulai memburu dengan chaseSpeed={chaseSpeed:F1}");
         }
     }
@@ -104,6 +135,7 @@ public class ObserverAI : MonoBehaviour
         if (_currentState == ObserverState.Dormant)
         {
             ApplyGravityOnly();
+            SetAnimatorSpeed(0f);
             return;
         }
 
@@ -136,12 +168,14 @@ public class ObserverAI : MonoBehaviour
         switch (_currentState)
         {
             case ObserverState.Frozen:
-                // Membeku total saat disorot senter Normal atau UV dan masuk pandangan kamera
+                // Membeku total beserta frame animasinya saat disorot senter Normal atau UV
                 ApplyGravityOnly();
+                SetAnimatorSpeed(0f);
                 break;
 
             case ObserverState.Chasing:
-                // Mengejar cepat saat player membelakangi, terhalang tembok, atau senter mati
+                // Mengejar & melanjutkan animasi lari saat tidak diamati
+                SetAnimatorSpeed(1f);
                 ChasePlayer(flatToPlayer);
                 break;
         }
@@ -162,6 +196,16 @@ public class ObserverAI : MonoBehaviour
         if (_currentState == ObserverState.Jumpscare) return;
         _currentState = ObserverState.Jumpscare;
         GameEvents.RaiseObserverProximityChanged(1f);
+
+        ResolveAnimator();
+        if (modelAnimator != null)
+        {
+            // Wajib hidupkan kembali speed ke 1 supaya tidak ikut beku kalau ketangkep saat kena senter
+            modelAnimator.speed = 1f;
+            modelAnimator.ResetTrigger(ScreamTriggerHash);
+            modelAnimator.SetTrigger(ScreamTriggerHash);
+        }
+
         StartCoroutine(JumpscareRoutine());
     }
 
@@ -243,22 +287,28 @@ public class ObserverAI : MonoBehaviour
 
     private IEnumerator JumpscareRoutine()
     {
-        Transform lookPoint = eyeTarget != null ? eyeTarget : transform;
-        playerController.LockForJumpscare(lookPoint);
-
         Vector3 flatForward = playerController.transform.forward;
         flatForward.y = 0f;
         if (flatForward.sqrMagnitude < 0.01f) flatForward = Vector3.forward;
         flatForward.Normalize();
 
         _controller.enabled = false;
-        transform.position = playerController.transform.position + flatForward * 1.05f;
+
+        // Pertahankan ketinggian lantai TheObserver (jangan ikut Y pusat kapsul Player)
+        Vector3 targetPos = playerController.transform.position + flatForward * jumpscareDistance;
+        targetPos.y = transform.position.y + jumpscareHeightOffset;
+        transform.position = targetPos;
+
         Vector3 lookBack = playerController.transform.position - transform.position;
         lookBack.y = 0f;
         if (lookBack.sqrMagnitude > 0.001f)
         {
             transform.rotation = Quaternion.LookRotation(lookBack.normalized, Vector3.up);
         }
+
+        // Kunci kamera SETELAH posisi TheObserver selesai dipindah
+        Transform lookPoint = eyeTarget != null ? eyeTarget : transform;
+        playerController.LockForJumpscare(lookPoint);
 
         if (HorrorAudioManager.Instance != null)
         {
